@@ -33,6 +33,17 @@ const setUp = async () => {
     INSERT INTO users (id, email, password_hash) VALUES ('u1', 'a@example.test', 'hash');
     INSERT INTO audits (id, payload) VALUES ('a1', 'x');
   `)
+  // A SECURITY DEFINER function, the kind that bypasses RLS if left callable.
+  await db.exec(`
+    CREATE FUNCTION public.get_nearby_routes(lat float8, lng float8)
+    RETURNS SETOF public.users LANGUAGE sql SECURITY DEFINER
+    AS 'SELECT * FROM public.users';
+  `)
+  // An extension-owned table, like PostGIS spatial_ref_sys.
+  await db.exec(`
+    CREATE TABLE public.spatial_ref_sys (srid int PRIMARY KEY);
+    ALTER EXTENSION plpgsql ADD TABLE public.spatial_ref_sys;
+  `)
   // Grants as applied in README "Issue 3".
   await db.exec(`
     GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
@@ -70,8 +81,11 @@ test('after the migration, RLS is on for every public table', async () => {
   const { rows } = await db.query(
     "SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public'",
   )
-  assert.equal(rows.length, TABLES.length)
-  for (const row of rows) assert.equal(row.rowsecurity, true, row.tablename)
+  const ours = rows.filter((row) => row.tablename !== 'spatial_ref_sys')
+  assert.equal(ours.length, TABLES.length)
+  for (const row of ours) assert.equal(row.rowsecurity, true, row.tablename)
+  const ext = rows.find((row) => row.tablename === 'spatial_ref_sys')
+  assert.equal(ext.rowsecurity, false, 'extension-owned table is left alone')
 })
 
 test('after the migration, anon and authenticated are refused', async () => {
@@ -117,6 +131,25 @@ test('service_role (the API routes) keeps full access', async () => {
   await asRole(db, 'service_role', "DELETE FROM audits WHERE id = 'a2'")
   const audits = await asRole(db, 'service_role', 'SELECT * FROM audits')
   assert.equal(audits.rows.length, 1)
+})
+
+test('before the migration, anon can call a SECURITY DEFINER function', async () => {
+  const db = await setUp()
+  const { rows } = await asRole(db, 'anon', 'SELECT * FROM get_nearby_routes(0, 0)')
+  assert.equal(rows.length, 1)
+})
+
+test('after the migration, only service_role can call public functions', async () => {
+  const db = await setUp()
+  await db.exec(migrationSql)
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(
+      asRole(db, role, 'SELECT * FROM get_nearby_routes(0, 0)'),
+      /permission denied/,
+    )
+  }
+  const { rows } = await asRole(db, 'service_role', 'SELECT * FROM get_nearby_routes(0, 0)')
+  assert.equal(rows.length, 1)
 })
 
 test('the migration can run twice', async () => {
