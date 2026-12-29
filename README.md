@@ -112,12 +112,7 @@ Added Google OAuth login alongside email/password:
 
 ### Issue 5 — Test User Created for Staging
 
-```
-Email:    test@walkingaudit.ie
-Password: TestWalk@2026!
-Role:     auditor
-Status:   Active (email_verified = true)
-```
+A test auditor account exists on staging. Its login is kept out of this repo; ask the project owner for it.
 
 ---
 
@@ -134,7 +129,7 @@ Status:   Active (email_verified = true)
 | Google Maps | ⚠️ Needs env var | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` missing |
 | Photo Uploads | ❌ Broken | Sharp binary Windows→Linux conflict |
 | Photo Storage | ❌ Not configured | Firebase/Supabase Storage TBD |
-| Row Level Security | ❌ Disabled | All 15 tables have `rls_enabled=false` |
+| Row Level Security | ⏳ Migration ready | `database/migrations/20261229_lock_down_public_tables.sql` (not yet applied) |
 | PDF Report Generation | ⚠️ Untested | Puppeteer may have Vercel sandbox limits |
 | Email Verification | ⚠️ Disabled | `ENABLE_EMAIL_VERIFICATION=false` |
 | Offline Sync Queue | ⏳ Built, untested | `sync_queue` table ready |
@@ -195,6 +190,8 @@ cloudinary.uploader.upload_stream({ folder: `audits/${auditId}` }, callback)
 ### Priority 2 — Security (Before Real Users)
 
 #### 2.1 Enable Row Level Security on All Tables
+
+> **29 Dec 2026:** a tested lock-down migration is in `database/migrations/20261229_lock_down_public_tables.sql` (tests: `cd database && npm install && npm test`). It turns RLS on for every table and removes all `anon` and `authenticated` access, which the app never uses because every query runs server-side with the service role key. The per-role policies below are only needed if the browser ever queries Supabase directly.
 
 Currently **all 15 tables have RLS disabled**. Any authenticated user can read/write any row. This must be addressed before onboarding real users.
 
@@ -342,11 +339,9 @@ npm run dev
 # App available at http://localhost:3000
 ```
 
-### Test Login Credentials (Staging)
-```
-Email:    test@walkingaudit.ie
-Password: TestWalk@2026!
-```
+### Test Login (Staging)
+
+Ask the project owner for the staging test account. Credentials are not stored in this repo.
 
 ---
 
@@ -483,9 +478,7 @@ npm run dev
 ### Default Test Accounts
 
 After running `npm run db:seed`:
-- **Admin**: admin@walkingaudit.ie / admin123
-- **Coordinator**: coordinator@walkingaudit.ie / coordinator123
-- **Auditor**: auditor@walkingaudit.ie / auditor123
+- Admin, coordinator and auditor accounts are created by the seed script. Set their passwords locally; never reuse them on a deployed database.
 
 ### Testing
 
