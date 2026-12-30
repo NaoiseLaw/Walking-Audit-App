@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/rls.test.mjs"
+    "test": "node --test tests/rls.test.mjs tests/lock-account.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.0"
