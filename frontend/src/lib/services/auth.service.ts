@@ -14,7 +14,6 @@ interface RegisterData {
   email: string
   password: string
   name: string
-  role?: string
   organization?: string
   county?: string
 }
@@ -26,7 +25,9 @@ interface LoginData {
 
 export class AuthService {
   async register(data: RegisterData) {
-    const { email, password, name, role = 'auditor', organization, county } = data
+    const { email, password, name, organization, county } = data
+    // Fixed on purpose: sign-up never sets an admin role, whatever the caller sends.
+    const role = 'auditor'
 
     const { data: existing } = await supabase
       .from('users')
@@ -62,7 +63,7 @@ export class AuthService {
 
     if (error) {
       console.error('[auth.service] Supabase insert error:', JSON.stringify(error))
-      throw new ApiError(`Failed to create user: ${error.message}`, 500)
+      throw new ApiError('Failed to create user', 500)
     }
 
     if (process.env.ENABLE_EMAIL_VERIFICATION === 'true') {
@@ -94,6 +95,12 @@ export class AuthService {
 
     if (!user || user.deleted_at) {
       logger.warn(`Login: user not found for email ${email}`)
+      throw new ApiError('Invalid email or password', 401)
+    }
+
+    // Google-only accounts, and accounts whose password was cleared on
+    // Google linking, have no password to check.
+    if (!user.password_hash) {
       throw new ApiError('Invalid email or password', 401)
     }
 
@@ -219,7 +226,15 @@ export class AuthService {
 
     if (user) {
       const updates: Record<string, unknown> = { last_login: new Date().toISOString() };
-      if (!user.google_id) updates.google_id = googleId;
+      if (!user.google_id) {
+        updates.google_id = googleId;
+        // First Google link to a password account. Unless the address was
+        // proven by email verification, whoever set that password may not
+        // own the address, so the password stops working from here on.
+        const ownershipProven =
+          process.env.ENABLE_EMAIL_VERIFICATION === 'true' && user.email_verified === true;
+        if (user.password_hash && !ownershipProven) updates.password_hash = null;
+      }
       if (avatarUrl && !user.avatar_url) updates.avatar_url = avatarUrl;
       await supabase.from('users').update(updates).eq('id', user.id);
     } else {
@@ -240,7 +255,7 @@ export class AuthService {
 
       if (error) {
         logger.error(`Google signup error: ${JSON.stringify(error)}`);
-        throw new ApiError(`Failed to create user: ${error.message}`, 500);
+        throw new ApiError('Failed to create user', 500);
       }
       user = newUser;
     }
