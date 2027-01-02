@@ -236,7 +236,13 @@ export class AuthService {
         if (user.password_hash && !ownershipProven) updates.password_hash = null;
       }
       if (avatarUrl && !user.avatar_url) updates.avatar_url = avatarUrl;
-      await supabase.from('users').update(updates).eq('id', user.id);
+      const { error: updateError } = await supabase.from('users').update(updates).eq('id', user.id);
+      // A failed link would leave a squatter's password working, so refuse the
+      // sign-in instead of issuing tokens. A failed last-login write alone is harmless.
+      if (updateError && 'google_id' in updates) {
+        logger.error(`Google link update failed: ${JSON.stringify(updateError)}`);
+        throw new ApiError('Google authentication failed', 500);
+      }
     } else {
       const { data: newUser, error } = await supabase
         .from('users')

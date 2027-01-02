@@ -10,6 +10,7 @@
 
 const mockUpdates: Array<Record<string, unknown>> = []
 const mockExisting: { current: Record<string, unknown> | null } = { current: null }
+const mockUpdateError: { current: { message: string } | null } = { current: null }
 
 jest.mock('@/lib/supabase-admin', () => ({
   supabase: {
@@ -22,7 +23,7 @@ jest.mock('@/lib/supabase-admin', () => ({
       }),
       update: (row: Record<string, unknown>) => {
         mockUpdates.push(row)
-        return { eq: async () => ({ error: null }) }
+        return { eq: async () => ({ error: mockUpdateError.current }) }
       },
     }),
   },
@@ -62,9 +63,28 @@ describe('Google sign-in linking a password account', () => {
 
   beforeEach(() => {
     mockUpdates.length = 0
+    mockUpdateError.current = null
   })
   afterAll(() => {
     process.env.ENABLE_EMAIL_VERIFICATION = OLD
+  })
+
+  it('refuses to sign in when the link update fails, so the old password cannot stay live', async () => {
+    process.env.ENABLE_EMAIL_VERIFICATION = 'false'
+    mockExisting.current = passwordAccount(true)
+    mockUpdateError.current = { message: 'write failed' }
+
+    await expect(googleLogin(loadService())).rejects.toMatchObject({ statusCode: 500 })
+  })
+
+  it('still signs in an already-linked account when only the last-login write fails', async () => {
+    process.env.ENABLE_EMAIL_VERIFICATION = 'false'
+    mockExisting.current = { ...passwordAccount(true), google_id: 'g-victim' }
+    mockUpdateError.current = { message: 'write failed' }
+
+    const result = await googleLogin(loadService())
+
+    expect(result.tokens.accessToken).toEqual(expect.any(String))
   })
 
   it('clears the password when email verification is off', async () => {
